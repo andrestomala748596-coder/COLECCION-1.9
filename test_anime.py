@@ -1,12 +1,14 @@
 import json, os, base64, hashlib, tempfile, unittest
 from pathlib import Path
-from unittest.mock import patch
+
 from anime import category_allowed, fetch, catalog, process, AESGCM
 
 def url(i):
     return f'https://p{i}.example:8080/get.php?username=u&password=p%2B{i}&type=m3u_plus'
 
 def fake(base,auth,action,**params):
+    if action=='account': return {'user_info':{'auth':1,'exp_date':'2208988800','status':'Active'}}
+    if action=='get_vod_info': return {'info':{'plot':'Ficha '+params['vod_id'],'movie_image':'cover','backdrop_path':['wall']}}
     if action=='get_vod_categories':
         return [{'category_id':i,'category_name':s} for i,s in enumerate(['Animación','LAT | Anime HD','Series Anime'])]
     assert action=='get_vod_streams' and params=={'category_id':'1'}
@@ -25,12 +27,13 @@ class Test(unittest.TestCase):
                 return [dict(category_id=i,category_name=n) for i,n in [
                     (0,'Anime'),(9,'Drama'),(10,'Animación'),(11,'Crunchyroll'),
                     (12,'LAT • Anime'),(13,'Series'),(14,'Anime y Animación'),(11,'Crunchyroll')]]
+            if action=='get_vod_info': return fake(base,auth,action,**params)
             cid=params['category_id']
-            return [dict(category_id=cid,stream_id=1,name='Nube '+cid),
+            return [dict(category_id=cid,stream_id=cid,name='Nube '+cid),
                     dict(category_id=9,stream_id=3,name='Anime Crunchyroll')]
         self.assertEqual([x['TITULO'] for x in catalog([url(1)],api)],['Nube 11','Nube 12'])
         self.assertEqual(calls,[('get_vod_categories',{}),('get_vod_streams',{'category_id':'11'}),
-                               ('get_vod_streams',{'category_id':'12'})])
+                               ('get_vod_info',{'vod_id':'11'}),('get_vod_streams',{'category_id':'12'}),('get_vod_info',{'vod_id':'12'})])
         for action,params in [('get_vod_streams',{}),('get_vod_streams',{'category_id':'0'}),
                               ('get_series',{}),('get_live_streams',{})]:
             self.assertRaises(ValueError,fetch,'https://invalid.example',{},action,**params)
@@ -47,7 +50,7 @@ class Test(unittest.TestCase):
         self.assertRaises(ValueError,catalog,[url(i) for i in range(5)],fake)
     def test_clients(self):
         master=os.urandom(32)
-        with tempfile.TemporaryDirectory() as d, patch('anime.catalog',side_effect=lambda links:catalog(links,fake)):
+        with tempfile.TemporaryDirectory() as d:
             for i in (1,2):
                 key=os.urandom(32)
                 cid=hashlib.sha256(key).hexdigest()
@@ -56,7 +59,7 @@ class Test(unittest.TestCase):
                 rev=os.urandom(12)
                 cfg=json.dumps(dict(lists=[url(i)],key=key.hex())).encode()
                 p.write_bytes(base64.b64encode(rev+AESGCM(master).encrypt(rev,cfg,cid.encode())))
-                process(p,master)
+                process(p,master,api=fake)
                 out=p.with_name('Anime.enc').read_bytes()
                 self.assertNotIn(b'example',out)
                 aad=cid.encode()+rev
@@ -65,3 +68,33 @@ class Test(unittest.TestCase):
                 self.assertNotIn(f'p{3-i}.example',body.decode())
                 if i==2: self.assertRaises(Exception,AESGCM(prev).decrypt,out[12:24],out[24:],aad)
                 prev=key
+    def test_sequence(self):
+        master,key,rev=os.urandom(32),os.urandom(32),os.urandom(12)
+        cid=hashlib.sha256(key).hexdigest()
+        cfg=json.dumps(dict(name='David',lists=[url(i) for i in (1,2,3)],key=key.hex())).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/cid
+            root.mkdir()
+            p=root/'solicitud.enc'
+            p.write_bytes(base64.b64encode(rev+AESGCM(master).encrypt(rev,cfg,cid.encode())))
+            folder=root/'David'
+            log=[]
+            def api(base,auth,action,**args):
+                i=int(auth['password'][-1])
+                log.append((i,action))
+                if i==3:
+                    self.assertEqual(action,'account')
+                    return {'user_info':{'exp_date':'100','auth':1}}
+                if action=='get_vod_categories':
+                    self.assertTrue((folder/'URLs.txt').exists())
+                    if i==2: self.assertTrue((folder/'Lista-01.json.enc').is_file())
+                return fake(base,auth,action,**args)
+            process(p,master,api=api)
+            self.assertEqual(log,[(i,'account') for i in (1,2,3)]+[(i,a) for i in (1,2) for a in
+                ('get_vod_categories','get_vod_streams','get_vod_info','get_vod_info')])
+            self.assertIn('2040-01-01',(folder/'URLs.txt').read_text())
+            self.assertFalse((folder/'Lista-03.json.enc').exists())
+            for file in folder.iterdir(): self.assertNotIn(b'example',file.read_bytes())
+            data=(root/'Anime.enc').read_bytes()
+            m=json.loads(AESGCM(key).decrypt(data[12:24],data[24:],cid.encode()+rev))[0]
+            self.assertEqual((m['SINOPSIS'],m['PORTADA'],m['BACKDROP'],len(m['URLS'])),('Ficha 1','cover','wall',2))

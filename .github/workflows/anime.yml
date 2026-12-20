@@ -18,44 +18,25 @@ jobs:
   extraer:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
-          persist-credentials: false
+          persist-credentials: true
+          fetch-depth: 0
       - name: Validar extractor
         run: |
           python3 -m venv .venv
           .venv/bin/pip install -q cryptography==46.0.5
           .venv/bin/python -m unittest -v
       - name: Procesar solicitudes cifradas
-        id: generar
-        continue-on-error: true
         env:
           ANIME_MASTER: ${{ secrets.ANIME_MASTER }}
           CLIENTE: ${{ inputs.cliente }}
         run: |
+          git config user.name github-actions[bot]
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           if [ -d clientes ] || [ -n "$CLIENTE" ]; then
             .venv/bin/python anime.py
           fi
-      - name: Publicar solo resultados cifrados
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESULTADO: ${{ steps.generar.outcome }}
-        run: |
-          git config user.name github-actions[bot]
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if [ -d clientes ]; then
-            find clientes -mindepth 2 -maxdepth 2 -name Anime.enc -type f -exec git add -- {} +
-            if ! git diff --cached --quiet; then
-              git commit -m "Actualizar Anime VOD"
-              gh auth setup-git
-              for intento in 1 2 3; do
-                git pull --rebase origin main
-                if git push origin HEAD:main; then break; fi
-                if [ "$intento" = 3 ]; then exit 1; fi
-              done
-            fi
-          fi
-          test "$RESULTADO" = success
