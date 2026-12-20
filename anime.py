@@ -9,16 +9,29 @@ def normal(s):
     return ''.join(c for c in unicodedata.normalize('NFKD', str(s).casefold())
                    if not unicodedata.combining(c))
 
-def anime(s):
-    words = set(re.findall('[a-z]+', normal(s)))
-    return bool(words & {'anime','animes','animemovies','animepeliculas','japanime'}) and not (
-        words & {'animacion','animaciones','animation','animations','animados','animada','animadas','animacao','serie','series','seriesanime','hentai','xxx'})
+def category_allowed(category_name):
+    # Solo nombres de categorías VOD. Jamás se clasifica por el título.
+    name = normal(category_name)
+    words = set(re.findall('[a-z]+', name))
+    excluded = {'animacion','animaciones','animation','animations','animados',
+                'animada','animadas','animacao','serie','series','seriesanime','hentai','xxx'}
+    if words & excluded:
+        return False
+    return bool(words & {'anime','animes','animemovies','animepeliculas','japanime','crunchyroll'}
+                or re.search(r'(?<![a-z])crunchy[ _-]+roll(?![a-z])', name))
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
 
 def fetch(base, auth, action, **params):
+    if action == 'get_vod_categories':
+        if params: raise ValueError('unexpected parameters')
+    elif action == 'get_vod_streams':
+        if set(params) != {'category_id'} or not re.fullmatch(r'[1-9][0-9]*',str(params['category_id'])):
+            raise ValueError('category required')
+    else:
+        raise ValueError('unsupported action')
     query = urlencode(dict(**auth, action=action, **params))
     host = urlsplit(base).hostname
     addresses = socket.getaddrinfo(host, None)
@@ -41,10 +54,13 @@ def movies(link, api):
     auth = {k:params[k][0] for k in ('username','password')}
     cats = api(base,auth,'get_vod_categories')
     if not cats: raise ValueError('empty')
-    ids = dict.fromkeys(str(c.get('category_id','')) for c in cats if anime(c.get('category_name','')))
+    ids = dict.fromkeys(str(c.get('category_id','')) for c in cats if category_allowed(c.get('category_name','')))
     for cid in ids:
-        if not cid.isdecimal(): raise ValueError('category')
-        for v in api(base,auth,'get_vod_streams',category_id=cid):
+        if not re.fullmatch(r'[1-9][0-9]*',cid): continue
+        rows = api(base,auth,'get_vod_streams',category_id=cid)
+        if rows and not any(str(row.get('category_id','')) == cid for row in rows):
+            raise ValueError('provider ignored category')
+        for v in rows:
             if str(v.get('category_id',''))!=cid or v.get('stream_type','movie') not in ('movie','vod'): continue
             sid = str(v.get('stream_id',''))
             ext = str(v.get('container_extension') or 'mp4').lstrip('.')

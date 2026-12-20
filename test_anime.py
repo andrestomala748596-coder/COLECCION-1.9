@@ -1,7 +1,7 @@
 import json, os, base64, hashlib, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
-from anime import anime, catalog, process, AESGCM
+from anime import category_allowed, fetch, catalog, process, AESGCM
 
 def url(i):
     return f'https://p{i}.example:8080/get.php?username=u&password=p%2B{i}&type=m3u_plus'
@@ -15,8 +15,30 @@ def fake(base,auth,action,**params):
 
 class Test(unittest.TestCase):
     def test_filter(self):
-        for text in ['ANIME','Películas • Animé','Animes 4K','Anime Latino']: self.assertTrue(anime(text))
-        for text in ['Series Anime','Animación','Anime y animacion','Animation','Animados','Cinema','Animeland']: self.assertFalse(anime(text))
+        for text in ['ANIME','Películas • Animé','Animes 4K','Anime Latino','Crunchyroll','VOD | CRUNCHY ROLL HD']: self.assertTrue(category_allowed(text))
+        for text in ['Series Anime','Animación','Anime y animacion','Animation','Animados','Crunchyroll Series','Cinema','Animeland']: self.assertFalse(category_allowed(text))
+    def test_only_requested_categories(self):
+        calls=[]
+        def api(base, auth, action, **params):
+            calls.append((action,params))
+            if action=='get_vod_categories':
+                return [dict(category_id=i,category_name=n) for i,n in [
+                    (0,'Anime'),(9,'Drama'),(10,'Animación'),(11,'Crunchyroll'),
+                    (12,'LAT • Anime'),(13,'Series'),(14,'Anime y Animación'),(11,'Crunchyroll')]]
+            cid=params['category_id']
+            return [dict(category_id=cid,stream_id=1,name='Nube '+cid),
+                    dict(category_id=9,stream_id=3,name='Anime Crunchyroll')]
+        self.assertEqual([x['TITULO'] for x in catalog([url(1)],api)],['Nube 11','Nube 12'])
+        self.assertEqual(calls,[('get_vod_categories',{}),('get_vod_streams',{'category_id':'11'}),
+                               ('get_vod_streams',{'category_id':'12'})])
+        for action,params in [('get_vod_streams',{}),('get_vod_streams',{'category_id':'0'}),
+                              ('get_series',{}),('get_live_streams',{})]:
+            self.assertRaises(ValueError,fetch,'https://invalid.example',{},action,**params)
+    def test_no_category_no_streams(self):
+        def api(base,auth,action,**params):
+            self.assertEqual(action,'get_vod_categories')
+            return [dict(category_id=7,category_name='Animación')]
+        self.assertEqual(catalog([url(1)],api),[])
     def test_merge(self):
         items=catalog([url(i) for i in range(4)],fake)
         self.assertEqual([m['TITULO'] for m in items],['Ángel','Zeta'])

@@ -2,7 +2,7 @@ name: Anime VOD por cliente
 on:
   push:
     branches: [main]
-    paths: ['clientes/*/solicitud.enc']
+    paths: ['clientes/*/solicitud.enc', 'anime.py', 'test_anime.py', '.github/workflows/anime.yml']
   workflow_dispatch:
     inputs:
       cliente:
@@ -35,7 +35,10 @@ jobs:
         env:
           ANIME_MASTER: ${{ secrets.ANIME_MASTER }}
           CLIENTE: ${{ inputs.cliente }}
-        run: .venv/bin/python anime.py
+        run: |
+          if [ -d clientes ] || [ -n "$CLIENTE" ]; then
+            .venv/bin/python anime.py
+          fi
       - name: Publicar solo resultados cifrados
         env:
           GH_TOKEN: ${{ github.token }}
