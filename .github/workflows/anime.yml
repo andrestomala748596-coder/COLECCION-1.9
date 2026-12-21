@@ -54,22 +54,7 @@ jobs:
               data = json.loads(p.read_text(encoding='utf-8'))
               if not isinstance(data, list):
                   raise ValueError('Formato de catalogo invalido')
-              name = re.sub(r'-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
-              dest.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(p, dest)
-          print('Catalogos preparados:', len(files))
-          PY
-      - name: Publicar en Cloudflare Pages
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: 4ffa1907cb28ed2b703bba2976c69c6b
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::warning::Falta configurar CLOUDFLARE_API_TOKEN"
-            exit 0
-          fi
-          npx --yes wrangler@4 pages deploy public --project-name=ajplay-anime --branch=main
-, '', p.parent.name, flags=re.I).upper()
+              name = re.sub(r'-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', '', p.parent.name, flags=re.I).upper()
               dest = Path('public') / 'clientes' / name / 'Anime.json'
               if dest in destinations:
                   raise ValueError('Nombre de cliente duplicado: ' + name)
