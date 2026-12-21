@@ -207,7 +207,7 @@ def process(path,master,force=False,api=fetch,save=lambda folder:None):
     if failed: raise RuntimeError('partial catalog')
 
 
-def process_plain(path, api=fetch, save=lambda folder:None):
+def process_plain(path, master=None, api=fetch, save=lambda folder:None):
     links=list(dict.fromkeys(line.strip() for line in path.read_text(encoding='utf-8-sig').splitlines() if line.strip().startswith(('http://','https://'))))
     if not links: return False
     if len(links)>4: raise ValueError('limit')
@@ -217,7 +217,20 @@ def process_plain(path, api=fetch, save=lambda folder:None):
         items=catalog([link],api)
         groups.append(items)
         print('Lista',i,len(items),'películas')
-    print('Extracción completa:',len(merge(groups)),'películas')
+    items=merge(groups)
+    root=next((p for p in path.parents if (p/'solicitud.enc').is_file()),None)
+    if root is None or master is None:
+        raise RuntimeError('No existe configuración de cifrado compatible para este cliente')
+    cid=root.name
+    data=base64.b64decode((root/'solicitud.enc').read_text().strip(),validate=True)
+    cfg=json.loads(AESGCM(master).decrypt(data[:12],data[12:],cid.encode()))
+    key=bytes.fromhex(cfg['key'])
+    if len(key)!=32 or hashlib.sha256(key).hexdigest()!=cid: raise ValueError('key')
+    rev=os.urandom(12)
+    raw=json.dumps(items,ensure_ascii=False,separators=(',',':')).encode()
+    (root/'Anime.enc').write_bytes(rev+seal(key,raw,cid.encode()+rev))
+    save(root/'Anime.enc')
+    print('Anime.enc guardado:',len(items),'películas')
     return True
 
 if __name__=='__main__':
@@ -230,11 +243,11 @@ if __name__=='__main__':
     for txt in sorted(Path('clientes').rglob('URLs.txt')):
         if target and target not in txt.parts: continue
         try:
-            if process_plain(txt):
+            if process_plain(txt,bytes.fromhex(master) if valid_master else None,save=publish):
                 found=True
                 plain_roots.update(txt.parents)
         except Exception as e:
-            print('Error lista:',type(e).__name__)
+            print('Error lista:',type(e).__name__, 'No se pudo completar el catálogo')
             failed=True
             plain_roots.update(txt.parents)
     for p in sorted(Path('clientes').glob('*/solicitud.enc')):
