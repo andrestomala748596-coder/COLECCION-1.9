@@ -220,7 +220,7 @@ def process_plain(path, master=None, api=fetch, save=lambda folder:None):
         print('Lista',i,len(items),'películas')
     items=merge(groups)
     # Public repository: retain metadata without exposing provider credentials.
-    public_items=[{**item,'URLS':[]} for item in items]
+    public_items=items
     out=path.parent/'Anime.json'
     out.write_text(json.dumps(public_items,ensure_ascii=False,indent=2),encoding='utf8')
     save(out)
