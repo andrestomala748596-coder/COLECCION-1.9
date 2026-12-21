@@ -206,13 +206,43 @@ def process(path,master,force=False,api=fetch,save=lambda folder:None):
     print(cid[:10],len(items),'películas')
     if failed: raise RuntimeError('partial catalog')
 
+
+def process_plain(path, api=fetch, save=lambda folder:None):
+    links=list(dict.fromkeys(line.strip() for line in path.read_text(encoding='utf-8-sig').splitlines() if line.strip().startswith(('http://','https://'))))
+    if not links: return False
+    if len(links)>4: raise ValueError('limit')
+    groups=[]
+    for i,link in enumerate(links,1):
+        connection(link)
+        items=catalog([link],api)
+        groups.append(items)
+        print('Lista',i,len(items),'películas')
+    print('Extracción completa:',len(merge(groups)),'películas')
+    return True
+
 if __name__=='__main__':
     master=os.environ.get('ANIME_MASTER','').strip()
-    if not re.fullmatch('[a-fA-F0-9]{64}',master): raise SystemExit('Configura ANIME_MASTER')
+    valid_master=bool(re.fullmatch('[a-fA-F0-9]{64}',master))
     target=os.getenv('CLIENTE','').strip()
     failed=False
     found=False
+    plain_roots=set()
+    for txt in sorted(Path('clientes').rglob('URLs.txt')):
+        if target and target not in txt.parts: continue
+        try:
+            if process_plain(txt):
+                found=True
+                plain_roots.update(txt.parents)
+        except Exception as e:
+            print('Error lista:',type(e).__name__)
+            failed=True
+            plain_roots.update(txt.parents)
     for p in sorted(Path('clientes').glob('*/solicitud.enc')):
+        if p.parent in plain_roots: continue
+        if not valid_master:
+            print('Solicitud antigua requiere ANIME_MASTER')
+            failed=True
+            continue
         if target and p.parent.name!=target: continue
         found=True
         try: process(p,bytes.fromhex(master),bool(target),save=publish)
