@@ -218,19 +218,12 @@ def process_plain(path, master=None, api=fetch, save=lambda folder:None):
         groups.append(items)
         print('Lista',i,len(items),'películas')
     items=merge(groups)
-    root=next((p for p in path.parents if (p/'solicitud.enc').is_file()),None)
-    if root is None or master is None:
-        raise RuntimeError('No existe configuración de cifrado compatible para este cliente')
-    cid=root.name
-    data=base64.b64decode((root/'solicitud.enc').read_text().strip(),validate=True)
-    cfg=json.loads(AESGCM(master).decrypt(data[:12],data[12:],cid.encode()))
-    key=bytes.fromhex(cfg['key'])
-    if len(key)!=32 or hashlib.sha256(key).hexdigest()!=cid: raise ValueError('key')
-    rev=os.urandom(12)
-    raw=json.dumps(items,ensure_ascii=False,separators=(',',':')).encode()
-    (root/'Anime.enc').write_bytes(rev+seal(key,raw,cid.encode()+rev))
-    save(root/'Anime.enc')
-    print('Anime.enc guardado:',len(items),'películas')
+    # Public repository: retain metadata without exposing provider credentials.
+    public_items=[{**item,'URLS':[]} for item in items]
+    out=path.parent/'Anime.json'
+    out.write_text(json.dumps(public_items,ensure_ascii=False,indent=2),encoding='utf8')
+    save(out)
+    print('Anime.json guardado:',len(items),'películas')
     return True
 
 if __name__=='__main__':
