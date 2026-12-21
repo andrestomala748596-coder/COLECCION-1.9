@@ -147,7 +147,14 @@ def merge(groups):
                 if key not in sources:
                     prev['URLS'].append(url)
                     sources[key]=prev
-    return sorted(merged.values(),key=lambda m:(normal(m['TITULO']),m['TITULO']))
+    def fecha(m):
+        value = str(m.get('FECHA') or '').strip()
+        try:
+            return datetime.fromisoformat(value + '-01-01' if re.fullmatch(r'[0-9]{4}', value) else value[:10])
+        except ValueError:
+            return datetime.min
+    ordered = sorted(merged.values(),key=lambda m:(normal(m['TITULO']),m['TITULO']))
+    return sorted(ordered,key=fecha,reverse=True)
 
 def seal(master,raw,aad):
     iv=os.urandom(12)
