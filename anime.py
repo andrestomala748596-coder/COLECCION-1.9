@@ -120,15 +120,33 @@ def catalog(links, api=fetch):
     if not isinstance(links,list) or len(links)>4: raise ValueError('limit')
     return merge(movies(link,api) for link in dict.fromkeys(links))
 
+def video_key(url):
+    from urllib.parse import unquote
+    u=urlsplit(url)
+    parts=u.path.rsplit('/',3)
+    if len(parts)==4 and parts[0].endswith('/movie'):
+        return (u.hostname, u.port or (443 if u.scheme=='https' else 80),
+                unquote(parts[1]), unquote(parts[2]), unquote(parts[3]).rsplit('.',1)[0])
+    return (url,)
+
 def merge(groups):
     merged={}
+    sources={}
     for group in groups:
         for m in group:
-            prev=merged.setdefault(m['TITULO'],m)
-            if prev is not m:
-                for k,x in m.items():
-                    if not prev[k]: prev[k]=x
-                if m['URLS'][0] not in prev['URLS']: prev['URLS'].extend(m['URLS'])
+            keys=[video_key(url) for url in m['URLS']]
+            prev=merged.get(m['TITULO'])
+            if prev is None:
+                prev=next((sources[k] for k in keys if k in sources),None)
+            if prev is None:
+                prev={**m,'URLS':[]}
+                merged[m['TITULO']]=prev
+            for k,x in m.items():
+                if k!='URLS' and not prev.get(k): prev[k]=x
+            for url,key in zip(m['URLS'],keys):
+                if key not in sources:
+                    prev['URLS'].append(url)
+                    sources[key]=prev
     return sorted(merged.values(),key=lambda m:(normal(m['TITULO']),m['TITULO']))
 
 def seal(master,raw,aad):
@@ -211,6 +229,11 @@ def process(path,master,force=False,api=fetch,save=lambda folder:None):
 def process_plain(path, master=None, api=fetch, save=lambda folder:None):
     links=list(dict.fromkeys(line.strip() for line in path.read_text(encoding='utf-8-sig').splitlines() if line.strip().startswith(('http://','https://'))))
     if not links: return False
+    unique={}
+    for link in links:
+        base,auth=connection(link)
+        unique.setdefault((base,auth['username'],auth['password']),link)
+    links=list(unique.values())
     if len(links)>4: raise ValueError('limit')
     groups=[]
     for i,link in enumerate(links,1):
