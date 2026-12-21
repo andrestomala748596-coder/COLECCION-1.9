@@ -95,23 +95,24 @@ def movies(link, api):
                 detail=api(base,auth,'get_vod_info',vod_id=sid)
                 extra=detail.get('info') or {}
                 movie=detail.get('movie_data') or {}
-                if not isinstance(extra,dict) or not isinstance(movie,dict): raise ValueError('metadata')
-                if str(movie.get('stream_id',sid))!=sid: raise ValueError('wrong movie')
+                if not isinstance(extra,dict): extra={}
+                if not isinstance(movie,dict): movie={}
+                if movie.get('stream_id') and str(movie['stream_id'])!=sid: raise ValueError('wrong movie')
                 if not extra: print('Ficha sin info, se conserva el listado')
                 v={**v,**{k:x for obj in (movie,extra) for k,x in obj.items() if x not in (None,'',[],{})}}
-            except (OSError,ValueError,TypeError,AttributeError):
-                print('Ficha incompleta, se conserva el listado')
+            except (OSError,ValueError,TypeError,AttributeError) as err:
+                print('Ficha incompleta:',type(err).__name__,'se conserva el listado')
             url = base+'/movie/'+'/'.join(quote(x,safe='') for x in (auth['username'],auth['password'],sid))+'.'+ext
             def field(*keys):
                 for k in keys:
                     x=v.get(k)
-                    if isinstance(x,list): x=next(iter(x),'')
+                    if isinstance(x,list): x=', '.join(str(y) for y in x if y) if k in ('cast','actors','genre','director') else next((y for y in x if y),'')
                     if x: return str(x).strip()
                 return ''
             yield dict(CATEGORIA='ANIME',TMDB_ID=field('tmdb_id','tmdb'),ID_VIDEO=sid,PLATAFORMA='XTREAM',
-                       TITULO=title,FECHA=field('release_date','releasedate','releaseDate','year'),PORTADA=field('movie_image','cover_big','cover','stream_icon'),
+                       TITULO=title,FECHA=field('releasedate','release_date','releaseDate','year'),PORTADA=field('cover_big','movie_image','cover','stream_icon'),
                        BACKDROP=field('backdrop_path','backdrop'),GENERO=field('genre') or 'Anime',RATING=field('rating'),
-                       DURACION=field('duration','duration_secs'),FRASE_PROMOCIONAL=field('tagline'),SINOPSIS=field('plot','description','overview'),
+                       DURACION=field('duration','duration_secs'),FRASE_PROMOCIONAL=field('tagline'),SINOPSIS=field('plot','description','overview','synopsis'),
                        ACTORES=field('cast','actors'),DIRECTOR=field('director'),TRAILER=field('youtube_trailer','trailer'),
                        URLS=[url],METODO='XTREAM')
 
