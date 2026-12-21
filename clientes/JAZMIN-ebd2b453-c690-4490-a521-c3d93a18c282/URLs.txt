@@ -1,0 +1,1 @@
+http://xdgo.live:8080/get.php?username=rodritv2121&password=bFvsKtUbsS&type=m3u_plus
