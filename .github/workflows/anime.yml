@@ -34,8 +34,7 @@ jobs:
               data = json.loads(p.read_text(encoding='utf-8'))
               if not isinstance(data, list) or not data or p.is_symlink():
                   raise ValueError('Formato de catalogo invalido')
-              name = p.parent.name
-              if re.search(r'-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+              name = re.sub(r'-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
               if name in ('', '.', '..'):
                   raise ValueError('Nombre de cliente inválido')
               dest = Path('public') / 'clientes' / name / 'Anime.json'
@@ -52,7 +51,11 @@ jobs:
               data.sort(key=lambda item: str(item.get('TITULO') or '').casefold())
               data.sort(key=fecha, reverse=True)
               payload = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
-              p.write_text(payload, encoding='utf-8')
+              target = Path('clientes') / name / 'Anime.json'
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_text(payload, encoding='utf-8')
+              if p != target:
+                  p.unlink()
               dest.write_text(payload, encoding='utf-8')
           print('Catalogos preparados:', len(files))
           PY
@@ -75,9 +78,7 @@ jobs:
             echo "::error::Falta configurar CLOUDFLARE_API_TOKEN"
             exit 1
           fi
-          npx --yes wrangler@4 pages deploy public --project-name=ajplay-anime --branch=main
-, name, re.I) or re.fullmatch(r'[0-9a-f]{64}', name, re.I):
-                  raise ValueError('ADMIN debe enviar clientes/NOMBRE/Anime.json sin ID')
+          npx --yes wrangler@4 pages deploy public --project-name=ajplay-anime --branch=main, '', p.parent.name, flags=re.I)
               if name in ('', '.', '..'):
                   raise ValueError('Nombre de cliente inválido')
               dest = Path('public') / 'clientes' / name / 'Anime.json'
