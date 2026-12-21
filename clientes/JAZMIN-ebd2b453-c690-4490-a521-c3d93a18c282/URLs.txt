@@ -1,3 +1,0 @@
-http://xdgo.live:8080/get.php?username=rodritv2121&password=bFvsKtUbsS&type=m3u_plus
-http://play.pelusa.online:8080/get.php?username=2598pelusa3&password=9nQcHx2fUp8T&type=m3u_plus
-http://kp-thebestiptv.com:8080/get.php?username=Primo&password=qnqkgbzhpr&type=m3u_plus
