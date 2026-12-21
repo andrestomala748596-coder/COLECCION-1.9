@@ -1,78 +1,24 @@
-name: Anime VOD por cliente
+name: Publicar Anime en Cloudflare
 on:
   push:
     branches: [main]
-    paths: ['clientes/*/solicitud.enc', 'clientes/**/URLs.txt', 'anime.py', 'test_anime.py', '.github/workflows/anime.yml']
+    paths: ['clientes/**/Anime.json', '.github/workflows/anime.yml']
   workflow_dispatch:
-    inputs:
-      cliente:
-        description: "Carpeta del cliente para actualizar (vacío procesa pendientes)"
-        required: false
-        type: string
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: anime-por-cliente
   cancel-in-progress: false
 jobs:
-  extraer:
+  publicar:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
-          persist-credentials: true
-          fetch-depth: 0
-      - name: Validar extractor
-        run: |
-          python3 -m venv .venv
-          .venv/bin/pip install -q cryptography==46.0.5
-          .venv/bin/python -m unittest -v
-      - name: Extraer solamente clientes nuevos o modificados
-        env:
-          CLIENTE: ${{ inputs.cliente }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          git config user.name github-actions[bot]
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          .venv/bin/python - <<'PY'
-          import os, subprocess
-          from pathlib import Path
-          from anime import process_plain, publish
-          target = os.environ.get('CLIENTE', '').strip()
-          before = os.environ.get('BEFORE', '')
-          after = os.environ['AFTER']
-          changed = set()
-          if os.environ['EVENT'] == 'push' and before and set(before) != {'0'}:
-              changed = set(subprocess.check_output(['git','diff','--name-only','-z',before,after]).decode().split('\0'))
-          selected = []
-          for p in sorted(Path('clientes').rglob('URLs.txt')):
-              if target:
-                  if target not in p.parts and p.parent.name.upper() != target.upper():
-                      continue
-              elif str(p) not in changed and (p.parent/'Anime.json').exists():
-                  continue
-              if not any(line.strip().startswith(('http://','https://')) for line in p.read_text(encoding='utf-8-sig').splitlines()):
-                  continue
-              selected.append(p)
-          if target and not selected:
-              raise SystemExit('Cliente no encontrado')
-          print('Clientes seleccionados:', len(selected))
-          failed = []
-          for p in selected:
-              try:
-                  process_plain(p, save=publish)
-              except Exception as e:
-                  print('Error cliente:', p.parent.name, type(e).__name__)
-                  failed.append(p.parent.name)
-          if failed:
-              raise SystemExit('Extraccion incompleta: ' + ', '.join(failed))
-          PY
-
+          persist-credentials: false
       - name: Preparar catalogos para Cloudflare
         run: |
           python3 - <<'PY'
@@ -84,9 +30,11 @@ jobs:
           destinations = set()
           for p in files:
               data = json.loads(p.read_text(encoding='utf-8'))
-              if not isinstance(data, list):
+              if not isinstance(data, list) or not data or p.is_symlink():
                   raise ValueError('Formato de catalogo invalido')
               name = re.sub(r'-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', '', p.parent.name, flags=re.I).upper()
+              if name in ('', '.', '..'):
+                  raise ValueError('Nombre de cliente inválido')
               dest = Path('public') / 'clientes' / name / 'Anime.json'
               if dest in destinations:
                   raise ValueError('Nombre de cliente duplicado: ' + name)
@@ -101,7 +49,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 4ffa1907cb28ed2b703bba2976c69c6b
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::warning::Falta configurar CLOUDFLARE_API_TOKEN"
-            exit 0
+            echo "::error::Falta configurar CLOUDFLARE_API_TOKEN"
+            exit 1
           fi
           npx --yes wrangler@4 pages deploy public --project-name=ajplay-anime --branch=main
