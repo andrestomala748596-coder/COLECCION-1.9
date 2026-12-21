@@ -238,7 +238,7 @@ if __name__=='__main__':
             failed=True
             plain_roots.update(txt.parents)
     for p in sorted(Path('clientes').glob('*/solicitud.enc')):
-        if p.parent in plain_roots: continue
+        if plain_roots or p.parent in plain_roots: continue
         if not valid_master:
             print('Solicitud antigua requiere ANIME_MASTER')
             failed=True
