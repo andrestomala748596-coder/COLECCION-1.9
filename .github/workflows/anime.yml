@@ -2,7 +2,7 @@ name: Anime VOD por cliente
 on:
   push:
     branches: [main]
-    paths: ['clientes/*/solicitud.enc', 'anime.py', 'test_anime.py', '.github/workflows/anime.yml']
+    paths: ['clientes/*/solicitud.enc', 'clientes/**/URLs.txt', 'anime.py', 'test_anime.py', '.github/workflows/anime.yml']
   workflow_dispatch:
     inputs:
       cliente:
