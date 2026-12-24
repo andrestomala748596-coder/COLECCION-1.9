@@ -1,1 +1,137 @@
 
+name: Publicar Anime en Cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'clientes/**/Anime.json'
+      - 'clientes/**/AnimeSeries.json'
+      - '.github/workflows/anime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: anime-por-cliente
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Ordenar catalogos VOD y SERIES
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from datetime import date
+          from uuid import UUID
+
+          FORMATOS = ('Anime.json', 'AnimeSeries.json')
+
+          def nombre(p):
+              name = p.parent.name
+              if len(name) > 37 and name[-37] == '-':
+                  try:
+                      UUID(name[-36:])
+                      return name[:-37]
+                  except ValueError:
+                      pass
+              return name
+
+          def fecha(item, formato):
+              if formato == 'AnimeSeries.json':
+                  value = item.get('AÑO_INICIO')
+              else:
+                  value = item.get('FECHA')
+
+              value = str(value or '').strip()
+
+              try:
+                  return date.fromisoformat(
+                      value + '-01-01'
+                      if len(value) == 4
+                      else value[:10]
+                  )
+              except ValueError:
+                  return date.min
+
+          root = Path('clientes')
+          catalogs = {}
+
+          for formato in FORMATOS:
+              for p in sorted(root.glob(f'*/{formato}')):
+                  name = nombre(p)
+                  key = (name, formato)
+
+                  if key not in catalogs or p.parent.name == name:
+                      catalogs[key] = p
+
+          for (name, formato), p in catalogs.items():
+
+              data = json.loads(
+                  p.read_text(encoding='utf-8')
+              )
+
+              if not isinstance(data, list):
+                  raise ValueError(f'Catalogo invalido: {p}')
+
+              data.sort(
+                  key=lambda item: str(
+                      item.get('TITULO') or ''
+                  ).casefold()
+              )
+
+              data.sort(
+                  key=lambda item: fecha(item, formato),
+                  reverse=True
+              )
+
+              payload = json.dumps(
+                  data,
+                  ensure_ascii=False,
+                  indent=2
+              ) + '\n'
+
+              target = root / name / formato
+              dest = Path('public') / target
+
+              for output in (target, dest):
+                  output.parent.mkdir(
+                      parents=True,
+                      exist_ok=True
+                  )
+                  output.write_text(
+                      payload,
+                      encoding='utf-8'
+                  )
+
+              print(f'Preparado: {dest}')
+
+          print('Catalogos preparados:', len(catalogs))
+          PY
+
+      - name: Guardar orden en GitHub
+        run: |
+          git add -A -- clientes
+
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Ordenar catalogos Anime VOD y SERIES"
+            git push origin HEAD:main
+          fi
+
+      - name: Publicar en Cloudflare Pages
+        if: ${{ hashFiles('public/clientes/**/Anime.json', 'public/clientes/**/AnimeSeries.json') != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 4ffa1907cb28ed2b703bba2976c69c6b
+        run: npx --yes wrangler@4 pages deploy public --project-name=ajplay-anime --branch=main
